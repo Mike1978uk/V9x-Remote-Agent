@@ -62,6 +62,20 @@ Requires Open Watcom (`WATCOM` env or `C:\WATCOM`) and Watt-32 (`WATT_ROOT` or
 its BSD-socket API and provide a 32-bit flat Watcom import library
 (`lib\wattcpwf.lib`).
 
+Use Watt-32 at commit `9dab1c2` (2026-11-19) or later. Earlier trees size the fast
+receiver's Tx buffer 46 bytes short of what `_eth_init()` clears, which overwrites the
+next DOS memory block, and running programs through the agent fails
+([gvanem/Watt-32#133](https://github.com/gvanem/Watt-32/issues/133)). Build it in `src`
+with `WATT_ROOT` set: `.\configur.bat watcom`, then `wmake -h -f watcom_f.mak`. When
+rebuilding, delete `build\watcom\flat\*.obj` first (wmake does not track `pcpkt2.c`), and
+rebuild `util\win32\wc_err.exe` with the same Open Watcom
+(`wmake -u -h -f errnos.mak win32/wc_err.exe` in `util`): a `wc_err.exe` from another
+compiler version makes the agent print a version warning at every start.
+
+Run `scripts\build-guest-dos.ps1` under Windows PowerShell 5.1 (`powershell.exe`). Under
+PowerShell 7 the quoted `-dV9X_BUILD_ID` define is split and `wcc386` stops with
+"Command line contains more than one file to compile".
+
 ```powershell
 .\scripts\build-guest-dos.ps1 -BuildId dev-dos-001
 ```
@@ -87,6 +101,11 @@ with `V9XAGNT.EXE`, `DOS4GW.EXE`, `AGENT.INI`, `WATTCP.CFG`, `INSTALL.BAT`,
 
    The agent runs in the foreground and never returns, so it is the last line of
    `AUTOEXEC.BAT`; the box becomes a dedicated agent.
+
+To replace a running agent: upload the new `V9XAGNT.EXE` as `C:\V9XREMOT\V9XAGNT.NEW`, then
+run a detached job that copies it over `V9XAGNT.EXE` (keep the old one first, e.g.
+`COPY V9XAGNT.EXE V9XAGNT.OLD`). The agent is unloaded while a job runs, and
+`V9XLOOP.BAT` starts the new build when the job ends; `ping` shows its build ID.
 
 ## Ready-made 86Box test VM
 
