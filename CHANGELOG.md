@@ -5,6 +5,12 @@ All notable changes to the V9x Remote Agent. Dates are in YYYY-MM-DD.
 ## 0.19.0 (2026-11-18)
 
 ### Added
+- Screenshots in strips (`SCREENSHOT_STREAM_REQUEST`, capability 0x40000000):
+  the capture helper reads a few rows at a time and the agent sends each strip
+  on as it is ready. No whole-screen buffers and no file in the guest, and the
+  time limit is per strip, so a slow display bus no longer fails the capture.
+  `v9xctl screenshot` and the MCP tool use it when the agent has it; naming a
+  guest path keeps the older request. (Mike1978uk fork)
 - `pull-tree -Source <guest dir> -Destination <local dir> [-Filter <wildcard>]`:
   download a guest tree over one connection, each file CRC32-checked like
   `get`. Through the relay every separate `get` opens its own session;

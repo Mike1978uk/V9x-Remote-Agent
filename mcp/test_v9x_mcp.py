@@ -767,6 +767,54 @@ class InputEncodingTests(unittest.TestCase):
             v9x_mcp.virtual_key("NOPE")
 
 
+class ScreenshotStripTests(unittest.TestCase):
+    """SCREENSHOT_STREAM: strips stacked into the picture they came from."""
+
+    @staticmethod
+    def strip(first, colours):
+        """Rows of 3 pixels, one (r, g, b) per row, as a 24-bit BMP strip."""
+        body = b"".join(bytes((b, g, r)) * 3 + b"\x00" * 3 for r, g, b in reversed(colours))
+        return (
+            struct.pack("<II", first, len(colours))
+            + b"BM" + struct.pack("<IHHI", 54 + len(body), 0, 0, 54)
+            + struct.pack("<IiiHHIIiiII", 40, 3, len(colours), 1, 24, 0, len(body), 0, 0, 0, 0)
+            + body
+        )
+
+    def test_strips_stack_top_down(self):
+        rows = [(255, 0, 0), (0, 255, 0), (1, 2, 3)]
+        bmp = v9x_mcp.join_strips([self.strip(0, rows[:2]), self.strip(2, rows[2:])], 3, 3)
+        self.assertEqual(v9x_mcp.decode_bmp(bmp), (3, 3, [bytes(row) * 3 for row in rows]))
+
+    def test_gaps_and_short_pictures_are_refused(self):
+        with self.assertRaises(v9x_mcp.V9xError):
+            v9x_mcp.join_strips([self.strip(1, [(0, 0, 0)])], 3, 2)
+        with self.assertRaises(v9x_mcp.V9xError):
+            v9x_mcp.join_strips([self.strip(0, [(0, 0, 0)])], 3, 2)
+
+    def client(self, frames, capabilities=0x40020100):
+        client = v9x_mcp.V9xClient.__new__(v9x_mcp.V9xClient)
+        client.timeout, client.request_id = 1.0, 1
+        client.hello = {"capabilities": capabilities, "screen_width": 3, "screen_height": 2}
+        client.sent = []
+        client.sock = type("Sock", (), {"settimeout": lambda self, value: None})()
+        client.send = lambda kind, payload=b"": client.sent.append((kind, payload))
+        client.expect = lambda types: (0x0100,) + (frames[0][0], 1, frames.pop(0)[1])
+        return client
+
+    def test_capture_uses_the_stream_and_checks_it(self):
+        strip = self.strip(0, [(9, 8, 7), (6, 5, 4)])
+        done = struct.pack("<6I", 3, 2, 16, 1, len(strip), zlib.crc32(strip))
+        client = self.client([(0x9051, strip), (0x8051, done)])
+        metadata, bmp = client.screenshot()
+        self.assertEqual(client.sent, [(0x0051, struct.pack("<6I", 1, 0, 0, 0, 0, 100))])
+        self.assertEqual((metadata["width"], metadata["wire_bytes"]), (3, len(strip)))
+        self.assertEqual(v9x_mcp.decode_bmp(bmp)[2][1], bytes((6, 5, 4)) * 3)
+        client = self.client([(0x9051, strip), (0x8051, done[:20] + b"\x00" * 4)])
+        with self.assertRaises(v9x_mcp.V9xError):
+            client.screenshot()
+
+
 class InputScreenshotTests(unittest.TestCase):
     """screenshot=true on an input tool: input, settle, capture, one connection."""
 

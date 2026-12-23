@@ -104,6 +104,9 @@
 #define V9X_MSG_RESET_ACCEPTED   0x8043u
 #define V9X_MSG_SCREENSHOT_REQUEST  0x0050u
 #define V9X_MSG_SCREENSHOT_RESPONSE 0x8050u
+#define V9X_MSG_SCREENSHOT_STREAM_REQUEST 0x0051u
+#define V9X_MSG_SCREENSHOT_STRIP    0x9051u
+#define V9X_MSG_SCREENSHOT_COMPLETE 0x8051u
 #define V9X_MSG_INPUT_REQUEST       0x0060u
 #define V9X_MSG_INPUT_RESPONSE      0x8060u
 #define V9X_MSG_INPUT_TARGET_REQUEST 0x0066u
@@ -172,6 +175,9 @@
 #define V9X_CAP_DISPLAY        0x08000000ul
 #define V9X_CAP_INPUT_TARGET   0x10000000ul
 #define V9X_CAP_PROCESS_WAIT   0x20000000ul
+/* SCREENSHOT_STREAM_REQUEST: the capture comes back as strips over the
+   connection, with no file in the guest. */
+#define V9X_CAP_SCREENSHOT_STREAM 0x40000000ul
 #define V9X_INFO_FLAG_EXTENDED 0x00000001ul
 #define V9X_CAPABILITIES (V9X_CAP_INFO | V9X_CAP_PING | \
                           V9X_CAP_EXEC_DIRECT | V9X_CAP_EXEC_SHELL | \
@@ -187,7 +193,8 @@
                           V9X_CAP_EXEC_PID | V9X_CAP_EVENT_LOG | \
                           V9X_CAP_WINDOW_TOOLS | V9X_CAP_LOGON_DISMISS | \
                           V9X_CAP_REG_WRITE | V9X_CAP_DISPLAY | \
-                          V9X_CAP_INPUT_TARGET | V9X_CAP_PROCESS_WAIT)
+                          V9X_CAP_INPUT_TARGET | V9X_CAP_PROCESS_WAIT | \
+                          V9X_CAP_SCREENSHOT_STREAM)
 
 /* PUT/GET (0.11.0+, 256 MiB before) and DOWNLOAD all stream 32 KiB chunks
  * straight to disk. 2 GiB - 1 keeps every size inside the u32 wire fields

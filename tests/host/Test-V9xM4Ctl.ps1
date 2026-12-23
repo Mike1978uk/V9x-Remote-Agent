@@ -188,6 +188,48 @@ $server = Start-Job -ArgumentList $port, $protocolScript, $resumeToken -ScriptBl
             Start-Sleep -Milliseconds 500
         } finally { $client.Dispose() }
 
+        # screenshot against an agent with V9X_CAP_SCREENSHOT_STREAM: no guest
+        # path, the picture as strips. Two rows of red, then one of blue.
+        $client = $listener.AcceptTcpClient()
+        try {
+            $stream = $client.GetStream()
+            $hello = Read-V9xFrame -Stream $stream
+            Send-Hello $stream $hello.RequestId 21 $ResumeToken $true (1023 -bor 0x40020000)
+            $screen = Read-V9xFrame -Stream $stream
+            if ($screen.Type -ne 0x0051) { throw 'Expected SCREENSHOT_STREAM_REQUEST.' }
+            $options = @(0..5 | ForEach-Object { [BitConverter]::ToUInt32($screen.Payload, 4 * $_) })
+            if ($screen.Payload.Length -ne 24 -or ($options -join ',') -ne '1,0,0,0,0,100') {
+                throw "Unexpected stream options $($options -join ',')."
+            }
+            $all = [Collections.Generic.List[byte]]::new()
+            foreach ($part in @(@(0, 2, 2), @(2, 1, 0))) {
+                $strip = [byte[]]::new(8 + 54 + 12 * $part[1])
+                [BitConverter]::GetBytes([uint32]$part[0]).CopyTo($strip, 0)
+                [BitConverter]::GetBytes([uint32]$part[1]).CopyTo($strip, 4)
+                $strip[8] = 0x42; $strip[9] = 0x4D
+                [BitConverter]::GetBytes([uint32]($strip.Length - 8)).CopyTo($strip, 10)
+                $strip[18] = 54; $strip[22] = 40; $strip[26] = 3; $strip[30] = $part[1]
+                $strip[34] = 1; $strip[36] = 24
+                [BitConverter]::GetBytes([uint32]2835).CopyTo($strip, 46)
+                [BitConverter]::GetBytes([uint32]2835).CopyTo($strip, 50)
+                for ($row = 0; $row -lt $part[1]; ++$row) {
+                    for ($x = 0; $x -lt 3; ++$x) { $strip[62 + $row * 12 + $x * 3 + $part[2]] = 255 }
+                }
+                $all.AddRange($strip)
+                $frame = New-V9xFrameBytes -Type 0x9051 -RequestId $screen.RequestId -Payload $strip
+                $stream.Write($frame, 0, $frame.Length)
+            }
+            [uint32]$allCrc = Update-V9xCrc32 -Crc ([uint32]::MaxValue) -Bytes $all.ToArray()
+            $allCrc = [uint32]($allCrc -bxor [uint32]::MaxValue)
+            $summary = [Collections.Generic.List[byte]]::new()
+            foreach ($value in @(3, 3, 16, 2, $all.Count, $allCrc)) {
+                $summary.AddRange([BitConverter]::GetBytes([uint32]$value))
+            }
+            $frame = New-V9xFrameBytes -Type 0x8051 -RequestId $screen.RequestId -Payload $summary.ToArray()
+            $stream.Write($frame, 0, $frame.Length)
+            Start-Sleep -Milliseconds 500
+        } finally { $client.Dispose() }
+
         # reset against an agent without V9X_CAP_HARD_RESET: refused before
         # anything is sent.
         $client = $listener.AcceptTcpClient()
@@ -278,6 +320,18 @@ try {
         $shaped.ScalePercent -ne 50 -or -not $shaped.Gray) {
         throw "Shaped screenshot result mismatch: $($shaped | ConvertTo-Json -Compress)"
     }
+    $stripPath = Join-Path $testRoot 'strips.png'
+    $streamed = Invoke-FixtureClient @('screenshot','-Destination',$stripPath)
+    if (-not $streamed.Success -or $streamed.Strips -ne 2 -or $streamed.Width -ne 3 -or
+        $streamed.Height -ne 3 -or $streamed.Format -ne 'png' -or $streamed.SourceBitsPerPixel -ne 16) {
+        throw "Streamed screenshot result mismatch: $($streamed | ConvertTo-Json -Compress)"
+    }
+    Add-Type -AssemblyName System.Drawing
+    $image = [Drawing.Bitmap]::new($stripPath)
+    try {
+        $rows = @(0..2 | ForEach-Object { '{0:x8}' -f $image.GetPixel(2, $_).ToArgb() }) -join ','
+    } finally { $image.Dispose() }
+    if ($rows -ne 'ffff0000,ffff0000,ff0000ff') { throw "Streamed screenshot pixels are $rows." }
     $savedPreference = $ErrorActionPreference
     $ErrorActionPreference = 'Continue'
     try {
